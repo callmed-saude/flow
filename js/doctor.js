@@ -517,6 +517,17 @@ function editDoctorDialog(d) {
     if (!mudou.length) return m.close();
     // o histórico diz quais campos mudaram (só os nomes: os valores podem ser dados pessoais)
     const desc = 'Cadastro atualizado: ' + uniq(mudou.map((k) => CAMPO_NOME[k] || k)).join(', ');
+    // nome igual ao de outro cadastro no mesmo hospital (inclusive só com acento diferente): mostra qual é, em vez do erro do banco (27/11, Camila)
+    const hosp = patch.hospital || d.hospital;
+    const outro = S.doctors.find((x) => x.id !== d.id && x.hospital === hosp && norm(x.name).replace(/\s+/g, ' ') === norm(patch.name).replace(/\s+/g, ' '));
+    if (outro) {
+      const box = $('#ed-dup', el) || (() => { $('.modal-body', el).insertAdjacentHTML('afterbegin', '<div class="alert r" id="ed-dup"></div>'); return $('#ed-dup', el); })();
+      box.innerHTML = `<b>Já existe outro cadastro deste médico em ${esc(hosp)}</b>: ${esc(outro.name)}, em ${esc(stageLabel(outro.stage))}. Os dois são o mesmo médico: confira qual deve ficar e exclua o outro (administradores).
+        <div style="margin-top:8px"><button type="button" class="btn btn-line btn-sm" id="ed-dup-abrir">Abrir o outro cadastro</button></div>`;
+      $('#ed-dup-abrir', el).onclick = () => { m.close(); openDoctor(outro); };
+      box.scrollIntoView({ block: 'nearest' });
+      return;
+    }
     if (await updateDoctor(d, patch, desc)) { m.close(); await loadDoctorDetail(); drawMedico(); toast('Cadastro atualizado', 'ok'); }
   };
 }

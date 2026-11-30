@@ -803,3 +803,27 @@ begin
 end $$;
 revoke all on function public.flow_e_capacity(), public.flow_liberacoes_pendentes(), public.flow_liberacoes_lista(), public.flow_liberacao_data(text, date) from public, anon;
 grant execute on function public.flow_e_capacity(), public.flow_liberacoes_pendentes(), public.flow_liberacoes_lista(), public.flow_liberacao_data(text, date) to authenticated;
+
+-- ---------- migração 22 (30/11/2026): duplicidade ignorando acento e maiúsculas ----------
+-- dois pares vindos do Lovable só diferiam no acento (Vítor/VITOR, João/JOAO); o índice único é por lower(btrim(name)) e não pegava
+create or replace function public.flow_nome_chave(n text) returns text language sql immutable set search_path = public as $$
+  select regexp_replace(lower(translate(btrim(coalesce(n,'')),
+    'áàâãäéèêëíìîïóòôõöúùûüçñÁÀÂÃÄÉÈÊËÍÌÎÏÓÒÔÕÖÚÙÛÜÇÑ',
+    'aaaaaeeeeiiiiooooouuuucnAAAAAEEEEIIIIOOOOOUUUUCN')), '\s+', ' ', 'g')
+$$;
+create index if not exists flow_doctors_nome_chave_idx on public.flow_doctors (public.flow_nome_chave(name), hospital);
+create or replace function public.flow_doctors_sem_duplicidade() returns trigger language plpgsql security definer set search_path = public as $$
+declare o record;
+begin
+  if tg_op = 'UPDATE' and new.name is not distinct from old.name and new.hospital is not distinct from old.hospital then return new; end if;
+  select id, name into o from public.flow_doctors
+   where hospital = new.hospital and public.flow_nome_chave(name) = public.flow_nome_chave(new.name) and id <> new.id limit 1;
+  if found then
+    raise exception 'Duplicidade: % já está cadastrado em %.', o.name, new.hospital using errcode = '23505';
+  end if;
+  return new;
+end $$;
+revoke all on function public.flow_doctors_sem_duplicidade() from public, anon, authenticated;
+drop trigger if exists flow_doctors_sem_duplicidade on public.flow_doctors;
+create trigger flow_doctors_sem_duplicidade before insert or update of name, hospital on public.flow_doctors
+  for each row execute function public.flow_doctors_sem_duplicidade();
