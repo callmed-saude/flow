@@ -38,6 +38,7 @@ async function renderReports() {
   try {
     [acts] = await Promise.all([loadAllActivities(), R.list.length ? null : loadRqe()]);
     rqes = R.list;
+    if (S.isAdmin) { const { data } = await sb.from('flow_cadastro_log').select('id,em,evento,doctor_id,nome,hospital,crm,etapa,por_nome,motivo').order('em', { ascending: false }).limit(10000); RF.cadLog = data || []; }
   } catch (e) { root.innerHTML = `<div class="alert r">Erro: ${esc(e.message)}</div>`; return; }
   drawReports(acts, rqes);
 }
@@ -143,9 +144,17 @@ function drawReports(acts, rqes) {
   const hospitals = uniq(S.doctors.map((d) => d.hospital)).sort();
   const opt = (v, l, cur) => `<option value="${esc(v)}" ${cur === v ? 'selected' : ''}>${esc(l)}</option>`;
   const slaF = (arr) => arr.filter((x) => !RF.slaStatus || x.status === RF.slaStatus).sort((a, b) => a.remaining - b.remaining);
-  const tabs = [['geral', 'Visão geral'], ['hosp', `Hospitais (${rep.hosp.length})`], ['form', 'Formação'], ['pipe', `SLA pipeline (${rep.slaItems.length})`], ['rqe', `SLA RQE (${rep.rqeItems.length})`], ['prod', 'Produtividade'], ['perdas', 'Motivos de perda']];
+  const tabs = [['geral', 'Visão geral'], ['hosp', `Hospitais (${rep.hosp.length})`], ['form', 'Formação'], ['pipe', `SLA pipeline (${rep.slaItems.length})`], ['rqe', `SLA RQE (${rep.rqeItems.length})`], ['prod', 'Produtividade'], ['perdas', 'Motivos de perda'], ...(S.isAdmin ? [['cad', 'Inclusões e exclusões']] : [])];
   let body = '';
-  if (RF.tab === 'geral') {
+  if (RF.tab === 'cad') {
+    const linhas = cadLogFiltrado();
+    const inc = linhas.filter((l) => l.evento === 'inclusao').length, exc = linhas.length - inc;
+    body = `<div class="panel"><h3>Inclusões e exclusões de cadastros (${inc} inclusões · ${exc} exclusões no período)</h3>
+      <div class="muted small" style="margin-bottom:10px">Registro de auditoria: quem incluiu ou excluiu cada cadastro, quando e por quê. Ninguém altera este registro. Toda exclusão guarda também a cópia do cadastro e do histórico apagados. Inclusões anteriores a 01/12/2026 vêm da data de cadastro.</div>
+      <div style="overflow-x:auto"><table class="t"><thead><tr><th>Data e hora</th><th>O quê</th><th>Médico</th><th>Hospital</th><th>Etapa</th><th>Quem</th><th>Motivo</th></tr></thead><tbody>
+      ${linhas.slice(0, 500).map((l) => `<tr><td>${esc(fmtDataHora(l.em))}</td><td>${l.evento === 'exclusao' ? '<span class="tagx bad">Exclusão</span>' : '<span class="tagx">Inclusão</span>'}</td><td>${esc(l.nome || '—')}</td><td>${esc(l.hospital || '—')}</td><td>${esc(stageLabel(l.etapa) || l.etapa || '—')}</td><td>${esc(l.por_nome || '—')}</td><td>${esc(l.motivo || '—')}</td></tr>`).join('') || '<tr><td colspan="7" class="empty">Nada no período.</td></tr>'}
+      </tbody></table></div>${linhas.length > 500 ? `<div class="muted small">Mostrando 500 de ${linhas.length}. O Excel traz todos.</div>` : ''}</div>`;
+  } else if (RF.tab === 'geral') {
     const max = Math.max(1, ...rep.stageAvg.map((x) => Math.max(x.avg, x.stage.sla_hours)));
     body = `<div class="panel"><h3>Tempo médio por etapa (horas úteis, histórico no período) × SLA</h3>
       ${rep.stageAvg.map((x) => `<div class="hbar" style="grid-template-columns:220px 1fr 110px"><span class="t">${esc(x.stage.label)}</span>
@@ -218,6 +227,13 @@ function drawReports(acts, rqes) {
   $('#rf-hist').onclick = (e) => exportHistorico(e.currentTarget);
 }
 
+/** Registro de inclusões e exclusões filtrado pelo período, hospital e busca dos Relatórios. */
+function cadLogFiltrado() {
+  const [a, b] = periodRange(), q = norm(RF.q);
+  return (RF.cadLog || []).filter((l) => { const t = new Date(l.em); return t >= a && t <= b && (!RF.hospital || l.hospital === RF.hospital) && (!q || norm(l.nome).includes(q)); });
+}
+function fmtDataHora(v) { const d = new Date(v); return d.toLocaleDateString('pt-BR') + ' ' + d.toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' }); }
+
 async function exportReport(rep, kind) {
   const suf = { 7: '7d', 30: '30d', 90: '90d', all: 'todos', custom: 'custom' }[RF.period];
   const sheets = [
@@ -230,10 +246,12 @@ async function exportReport(rep, kind) {
     ['Formacao', ['Formação', 'Total', 'No fluxo', 'Aprovados', 'Reprovados', 'Vencidos'], rep.form.map((f) => [f.nome, f.total, f.fluxo, f.apr, f.rep, f.venc])],
     ['Motivos de perda', ['Médico', 'Hospital', 'Motivo', 'Informado por', 'Desde'], S.doctors.filter((d) => d.stage === 'reprovado' && (!RF.hospital || d.hospital === RF.hospital))
       .map((d) => [d.name, d.hospital, d.motivo_reprovacao || '(sem motivo: reprovado antes de 15/10)', d.reprovacao_origem || '', fmtDate(d.stage_entered_at)])],
+    ...(S.isAdmin ? [['Inclusoes e exclusoes', ['Data e hora', 'O quê', 'Médico', 'Hospital', 'CRM', 'Etapa', 'Quem', 'Motivo'],
+      cadLogFiltrado().map((l) => [fmtDataHora(l.em), l.evento === 'exclusao' ? 'Exclusão' : 'Inclusão', l.nome, l.hospital, l.crm || '', stageLabel(l.etapa) || l.etapa || '', l.por_nome || '', l.motivo || ''])]] : []),
   ];
   if (kind === 'csv') {
     // um arquivo só: o da aba aberta (antes saíam 6 downloads de uma vez e o navegador bloqueava)
-    const porAba = { geral: 'Tempo Medio Etapas', hosp: 'Hospitais', form: 'Formacao', pipe: 'SLA Pipeline', rqe: 'SLA RQE', prod: 'Produtividade', perdas: 'Motivos de perda' };
+    const porAba = { cad: 'Inclusoes e exclusoes', geral: 'Tempo Medio Etapas', hosp: 'Hospitais', form: 'Formacao', pipe: 'SLA Pipeline', rqe: 'SLA RQE', prod: 'Produtividade', perdas: 'Motivos de perda' };
     const [name, h, rows] = sheets.find((x) => x[0] === porAba[RF.tab]) || sheets[0];
     downloadCsv(`${name.toLowerCase().replace(/\s+/g, '_')}_${suf}.csv`, h, rows);
     return;

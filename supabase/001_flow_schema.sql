@@ -827,3 +827,10 @@ revoke all on function public.flow_doctors_sem_duplicidade() from public, anon, 
 drop trigger if exists flow_doctors_sem_duplicidade on public.flow_doctors;
 create trigger flow_doctors_sem_duplicidade before insert or update of name, hospital on public.flow_doctors
   for each row execute function public.flow_doctors_sem_duplicidade();
+
+-- ---------- migração 23 (01/12/2026): equipe exclui cadastro com motivo; registro de inclusões e exclusões ----------
+-- aplicada no banco como flow_23_auditoria_inclusao_exclusao:
+--   tabela flow_cadastro_log (evento inclusao/exclusao, quem, quando, motivo, cópia do cadastro e do histórico na exclusão), leitura só de administradores, ninguém grava direto
+--   gatilhos flow_doctors_log_inclusao (after insert) e flow_doctors_log_exclusao (before delete, pega o motivo de current_setting('flow.motivo'))
+--   função flow_excluir_medico(p_id, p_motivo): motivo >= 5 letras; acompanhamento não exclui; escalista só o que cadastrou
+--   carga inicial: inclusões anteriores vindas de flow_doctors.created_at/created_by

@@ -265,7 +265,7 @@ function drawMedico() {
         ${d.whatsapp ? `<button class="btn btn-line" id="pa-wa">${ic('whatsapp', 15)}WhatsApp</button>` : ''}
         <button class="btn btn-line" id="pa-msg">${ic('mail', 15)}Enviar cobrança</button>
         <button class="btn btn-line" id="pa-copy">⧉ Replicar para outro hospital</button>
-        ${S.isAdmin ? `<button class="btn btn-line" id="pa-del" style="color:var(--red)">${ic('trash', 15)}Excluir</button>` : ''}
+        ${podeExcluir(d) ? `<button class="btn btn-line${S.isAdmin ? '' : libC('excluir-equipe')}"${S.isAdmin ? '' : libD('excluir-equipe')} id="pa-del" style="color:var(--red)">${ic('trash', 15)}Excluir</button>` : ''}
       </div>
       <div class="pv-next ${nextCls}">
         <div><b>Etapa atual:</b> <span class="op-dot" style="display:inline-block;background:${esc(st?.color || '#999')};margin:0 4px"></span>${esc(st?.label || d.stage)} · há ${diasEtapa} dia(s)
@@ -598,15 +598,32 @@ function replicate(d) {
   };
 }
 
+/** Quem pode excluir (01/12, decisão do Luiz): administradores e a equipe; o setor Acompanhamento não; Escalas só o que cadastrou.
+ *  Toda exclusão pede o motivo e fica no registro de auditoria (Relatórios → Inclusões e exclusões). */
+function podeExcluir(d) {
+  if (S.isAdmin) return true;
+  if (ehLeitura() || !libLivre('excluir-equipe')) return false;
+  return !ehEscalista() || d.created_by === S.user.id;
+}
 async function deleteDoctor(d) {
-  if (!(await confirmDlg('Excluir médico', `Tem certeza que deseja excluir ${d.name}? Esta ação não pode ser desfeita e todos os dados relacionados serão removidos.`, { okText: 'Excluir', danger: true }))) return;
-  const { error, count } = await sb.from('flow_doctors').delete({ count: 'exact' }).eq('id', d.id);
-  if (error) return toast('Erro ao excluir médico: ' + error.message, 'err');
-  if (!count) return toast('Você não tem permissão para excluir este médico.', 'err');
-  S.doctors = S.doctors.filter((x) => x.id !== d.id);
-  toast('Médico excluído com sucesso!', 'ok');
-  if (PV.gaveta) { fecharGaveta(); return; }
-  PV.doctor = null; go(PV.back && PV.back !== 'medico' ? PV.back : 'fluxo');
+  const m = openModal(`
+    <div class="modal-head"><div><h2>Excluir cadastro</h2><div class="om-sub">${esc(d.name)} · ${esc(d.hospital)}</div></div><button class="x" data-close>✕</button></div>
+    <div class="modal-body"><p style="margin-top:0">O cadastro e o histórico deste médico saem do Flow. Use para dado errado ou cadastro repetido. A exclusão fica registrada com o seu nome, a data e o motivo.</p>
+      <div class="field"><label>Motivo da exclusão *</label><textarea class="inp" id="dx-motivo" maxlength="500" placeholder="Ex.: cadastro repetido do mesmo médico (o certo está em Retorno Hospital)"></textarea></div></div>
+    <div class="modal-foot"><button class="btn btn-line" data-close>Cancelar</button><button class="btn btn-danger" id="dx-ok" disabled>Excluir</button></div>`, { size: 'sm' });
+  const t = $('#dx-motivo', m.el), ok = $('#dx-ok', m.el);
+  t.oninput = () => { ok.disabled = t.value.trim().length < 5; };
+  setTimeout(() => t.focus(), 50);
+  ok.onclick = async () => {
+    ok.disabled = true; ok.textContent = 'Excluindo…';
+    const { error } = await sb.rpc('flow_excluir_medico', { p_id: d.id, p_motivo: t.value.trim() });
+    if (error) { ok.disabled = false; ok.textContent = 'Excluir'; return toast(friendlyDbError(error, 'Erro ao excluir'), 'err'); }
+    m.close();
+    S.doctors = S.doctors.filter((x) => x.id !== d.id);
+    toast('Cadastro excluído. A exclusão ficou registrada.', 'ok');
+    if (PV.gaveta) { fecharGaveta(); afterDoctorChange(); return; }
+    PV.doctor = null; go(PV.back && PV.back !== 'medico' ? PV.back : 'fluxo');
+  };
 }
 
 // ---------- mensagens / cobranças ----------
