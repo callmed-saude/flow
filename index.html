@@ -855,6 +855,22 @@
 
 <script>window.FLOW_DEMO = new URLSearchParams(location.search).has('demo');</script>
 <script>window.FLOW_FALHAS = []; window.addEventListener('error', function (e) { var t = e.target; if (t && t.tagName === 'SCRIPT') window.FLOW_FALHAS.push(String(t.src).split('/').pop().split('?')[0]); }, true);</script>
+<script>
+// Rede de segurança do controle de entregas (js/entregas.js).
+// Se aquele arquivo não carregar, estas funções não existiriam e qualquer chamada
+// quebraria a tela com "libLivre is not defined" (aconteceu com o André em 16/12,
+// ao abrir o Novo médico: doctor.js:62). Aqui elas nascem com o valor seguro;
+// o entregas.js carrega depois e substitui todas.
+// Fecha para baixo, igual ao banco sem resposta: nada liberado aparece para a equipe.
+function libCapacity() { return false; }
+function libLivre() { return false; }
+function libSoVoce() { return false; }
+function libC() { return ''; }
+function libD() { return ''; }
+function libRot() { return ''; }
+function libCarrega() { return Promise.resolve(); }
+function libConfere() { return Promise.resolve(); }
+</script>
 <script src="config.js?v=20261201124052"></script>
 <script src="js/core.js?v=20261201124052"></script>
 <script src="js/hoje.js?v=20261201124052"></script>
